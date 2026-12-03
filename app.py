@@ -24,7 +24,8 @@ DATA_DOWNLOADED = "December 2026"  # when you downloaded the file from WRDS
 
 APP_DIR = Path(__file__).parent
 DATA_PATH = APP_DIR / "data" / "mag7_funda.csv"
-NEEDED_COLS = ["fyear", "sale", "oiadp", "pi", "txt", "ni", "at", "che", "dlc", "dltt", "seq"]
+NEEDED_COLS = ["fyear", "sale", "oiadp", "pi", "txt", "ni", "at", "che", "dlc", "dltt", "seq",
+               "prcc_f", "ajex"]
 
 # Each company keeps the same color and marker everywhere in the app
 COMPANIES = {
@@ -47,6 +48,7 @@ RATIOS = {
     "op_margin": "Operating margin",
     "roa": "ROA",
     "roe": "ROE",
+    "stock_return": "Stock return",
 }
 RATIO_KEYS = list(RATIOS)
 
@@ -68,8 +70,17 @@ st.set_page_config(page_title="Mag 7 Ratio Correlations", layout="wide")
 @st.cache_data
 def load_funda(path: str) -> pd.DataFrame:
     """Read the WRDS download and keep one row per company and fiscal year."""
-    df = pd.read_csv(path)
+    df = pd.read_csv(path, encoding="utf-8-sig")
     df.columns = [c.strip().lower() for c in df.columns]
+
+    # No fyear column? Build it from datadate with Compustat's rule:
+    # a fiscal year ending January to May belongs to the prior calendar year.
+    if "fyear" not in df.columns and "datadate" in df.columns:
+        text = df["datadate"].astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+        dates = pd.Series(pd.NaT, index=df.index, dtype="datetime64[ns]")
+        for fmt in ["%Y%m%d", "%Y-%m-%d", "%m/%d/%Y", "%d%b%Y", "%Y/%m/%d"]:
+            dates = dates.fillna(pd.to_datetime(text, format=fmt, errors="coerce"))
+        df["fyear"] = dates.dt.year - (dates.dt.month <= 5).astype(int)
     missing = [c for c in NEEDED_COLS if c not in df.columns]
     if "gvkey" not in df.columns and "tic" not in df.columns:
         missing.append("gvkey or tic")
@@ -128,6 +139,13 @@ def compute_ratios(funda: pd.DataFrame, tax_method: str, balance_method: str) ->
     df["avg_ic"] = average_balance("invested_capital")
     df["avg_assets"] = average_balance("at")
     df["avg_equity"] = average_balance("equity")
+
+    # Annual stock return for the fiscal year: split-adjusted, dividends included
+    split_factor = df["ajex"].where(df["ajex"] > 0)
+    df["adj_price"] = df["prcc_f"] / split_factor
+    dividends = df["dvpsx_f"].fillna(0) if "dvpsx_f" in df.columns else 0
+    prior_price = df.groupby("ticker")["adj_price"].shift(1).where(consecutive)
+    df["stock_return"] = 100 * ((df["adj_price"] + dividends / split_factor) / prior_price - 1)
 
     assets = df["avg_assets"] if balance_method == "Average" else df["at"]
     equity_base = df["avg_equity"] if balance_method == "Average" else df["equity"]
@@ -285,11 +303,12 @@ def spread_labels(ys, min_gap):
 def ratio_label(k: str, within: bool = False) -> str:
     return f"{RATIOS[k]} (pp vs company avg)" if within else f"{RATIOS[k]} (%)"
 
+
 # ---------------------------------------------------------------------------
 # Page header, data and sidebar
 # ---------------------------------------------------------------------------
 st.title("Magnificent 7: How Do Profitability Ratios Move Together?")
-st.caption("Correlations between ROIC, net margin, operating margin, ROA and ROE "
+st.caption("Correlations between ROIC, net margin, operating margin, ROA, ROE and stock returns "
            "for Apple, Microsoft, Alphabet, Amazon, Meta, NVIDIA and Tesla. "
            "Data: Compustat Fundamentals Annual via WRDS.")
 
@@ -357,6 +376,7 @@ k4.metric("Median net margin", f"{sample['net_margin'].median():.1f}%")
 tabs = st.tabs(["Correlations", "Pair explorer", "Ratio trends", "Data",
                 "Concepts & help", "Sources & AI", "Source code"])
 
+
 # ---------------------------------------------------------------------------
 # Tab 1: Correlations
 # ---------------------------------------------------------------------------
@@ -411,11 +431,11 @@ with tabs[0]:
             st.markdown(
                 f"- **Strongest link:** {top['Pair']} (r = {top['r']:.2f}, {top['Strength'].lower()}).\n"
                 f"- **Weakest link:** {low['Pair']} (r = {low['r']:.2f}).\n"
-                f"- **{sig} of 10** pairs are significant at the 5% level.\n"
+                f"- **{sig} of {len(pt)}** pairs are significant at the 5% level.\n"
                 f"- Average |r| across all pairs: **{pt['r'].abs().mean():.2f}**.")
             st.caption("Correlations near 1 are partly mechanical: the ratios share numerators "
                        "(see Concepts & help). The interesting pairs are the weaker ones.")
-        st.subheader("All 10 ratio pairs, strongest first")
+        st.subheader(f"All {len(pt)} pairs, strongest first")
         st.dataframe(pt, hide_index=True, column_config={
             "r": st.column_config.NumberColumn(format="%.2f"),
             "p-value": st.column_config.NumberColumn(format="%.4f"),
@@ -442,6 +462,7 @@ with tabs[0]:
                        f"ratios move over time.")
     else:
         st.info("Select at least 4 fiscal years to compare companies.")
+
 
 # ---------------------------------------------------------------------------
 # Tab 2: Pair explorer
@@ -514,6 +535,7 @@ with tabs[1]:
                    f"{fit.rvalue ** 2:.0%} of the variation in {in_sentence(y_key)}. "
                    "Correlation is not causation.")
 
+
 # ---------------------------------------------------------------------------
 # Tab 3: Ratio trends
 # ---------------------------------------------------------------------------
@@ -566,6 +588,7 @@ with tabs[2]:
         st.dataframe(snap, column_config={RATIOS[k]: st.column_config.NumberColumn(format="%.1f%%")
                                           for k in RATIO_KEYS} | {"FY": st.column_config.NumberColumn(format="%d")})
 
+
 # ---------------------------------------------------------------------------
 # Tab 4: Data
 # ---------------------------------------------------------------------------
@@ -594,6 +617,7 @@ with tabs[3]:
                        file_name="mag7_ratios.csv", mime="text/csv")
     with st.expander("Raw Compustat extract"):
         st.dataframe(funda, hide_index=True)
+
 
 # ---------------------------------------------------------------------------
 # Tab 5: Concepts & help
@@ -635,6 +659,7 @@ the Magnificent 7.
 | Cash | `che` (cash and short-term investments) |
 | ST debt / LT debt | `dlc` / `dltt` |
 | Shareholders' equity | `seq` (`ceq` if missing) |
+| Share price, split factor, dividends | `prcc_f`, `ajex`, `dvpsx_f` |
 """)
 
     st.subheader("Why these ratios should be correlated: the DuPont links")
@@ -655,13 +680,26 @@ the Magnificent 7.
   buybacks can rank very differently on the two.
 """)
 
+    st.subheader("Stock returns")
+    st.latex(r"R_t = \frac{P_t / A_t + D_t / A_t}{P_{t-1} / A_{t-1}} - 1")
+    st.markdown("""
+- **P** is the share price at fiscal year-end (`prcc_f`), **D** is dividends per share (`dvpsx_f`)
+  and **A** is Compustat's split adjustment factor (`ajex`). Dividing by A puts every year on the
+  same share basis, so a stock split (such as NVIDIA's 10-for-1 in 2024) doesn't look like a crash.
+- The return covers the same fiscal year as the accounting ratios.
+- Raw share prices are not compared across companies: a $400 share isn't "worth more" than a $40 one.
+- Expect weaker links than among the accounting ratios. Prices move on news and changing
+  expectations (Lectures 15 to 17), so a very profitable year the market already expected can
+  come with a flat or falling stock.
+""")
+
     st.subheader("How to read a correlation")
     st.markdown("""
 - **r** runs from -1 (move in opposite directions) to +1 (move together). 0 means no straight-line relationship.
 - **Pearson** uses the actual values; one extreme year can drive it. **Spearman** uses ranks and is
   more robust to outliers such as Tesla's early loss years or Apple's very high ROE.
 - **p-value**: the chance of seeing a correlation this large if the true correlation were zero.
-  With 10 pairs tested at once, about one may look "significant" at 10% by luck alone. This is the
+  With 15 pairs tested at once, one or two may look "significant" at 10% by luck alone. This is the
   data-mining problem from Lecture 18.
 - **Pooled vs within-company**: pooled correlations mix *level differences between companies*
   (NVIDIA is always more profitable than Amazon) with *changes over time*. The within-company view
@@ -715,7 +753,7 @@ with tabs[5]:
   Wharton Research Data Services (WRDS) in {DATA_DOWNLOADED}. Screens: consolidated statements (C),
   industrial format (INDL), standardized data (STD), domestic population (D), U.S. dollars.
   Companies selected by Compustat gvkey. Variables: `sale`, `oiadp`, `pi`, `txt`, `ni`, `at`,
-  `che`, `dlc`, `dltt`, `seq`, `ceq`.
+  `che`, `dlc`, `dltt`, `seq`, `ceq`, `prcc_f`, `ajex`, `dvpsx_f`.
   Loaded file: {len(funda)} firm-years, FY{funda['fyear'].min()} to FY{funda['fyear'].max()}.
 
 **Course materials**
@@ -744,6 +782,7 @@ with tabs[5]:
   the ratio calculations against the companies' annual reports.
 """)
     st.caption("For educational purposes only. Not investment advice.")
+
 
 # ---------------------------------------------------------------------------
 # Tab 7: Source code
