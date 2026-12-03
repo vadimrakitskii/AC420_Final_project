@@ -356,3 +356,402 @@ k4.metric("Median net margin", f"{sample['net_margin'].median():.1f}%")
 
 tabs = st.tabs(["Correlations", "Pair explorer", "Ratio trends", "Data",
                 "Concepts & help", "Sources & AI", "Source code"])
+
+# ---------------------------------------------------------------------------
+# Tab 1: Correlations
+# ---------------------------------------------------------------------------
+with tabs[0]:
+    view = st.radio(
+        "Which comparison?",
+        ["Pooled (all firm-years)", "Within-company (de-meaned)", "One company", "One fiscal year"],
+        horizontal=True,
+        help="Pooled mixes differences between companies with changes over time. "
+             "Within-company removes each firm's average level, so only year-to-year swings count.")
+
+    data = sample
+    note = ""
+    if view == "Within-company (de-meaned)":
+        data = demean(sample)
+        note = "Each ratio is measured as the gap from that company's own average over the selected years."
+    elif view == "One company":
+        t = st.selectbox("Company", tickers, format_func=lambda t: f"{t} - {COMPANIES[t][0]}")
+        data = sample[sample["ticker"] == t]
+        note = f"Time series for {COMPANIES[t][0]} only."
+    elif view == "One fiscal year":
+        yrs = sorted(sample["fyear"].unique(), reverse=True)
+        y = st.selectbox("Fiscal year", yrs)
+        data = sample[sample["fyear"] == y]
+        note = f"Cross-section of the selected companies in FY{y}."
+
+    n = len(data)
+    if n < 3:
+        st.info("This view has fewer than 3 observations. Pick a different company, year or range.")
+    else:
+        if n < 10:
+            st.warning(f"Only {n} observations. Correlations this small are very noisy; "
+                       "treat them as descriptive, not conclusive.")
+        r, p = corr_matrix(data, method)
+        labels = [RATIOS[k] for k in RATIO_KEYS]
+        r_disp = pd.DataFrame(r.values, index=labels, columns=labels)
+        text = [["" if i == j else f"{r.values[i, j]:.2f}{stars(p.values[i, j])}"
+                 for j in range(len(labels))] for i in range(len(labels))]
+        for i in range(len(labels)):
+            text[i][i] = "1"
+
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            st.subheader(f"{method} correlation matrix")
+            st.caption(f"{note} n = {n} firm-years. Stars: * p<0.10, ** p<0.05, *** p<0.01.".strip())
+            st.plotly_chart(heatmap(r_disp, text), theme=None)
+        pt = pair_table(data, method)
+        with right:
+            st.subheader("Key findings")
+            top, low = pt.iloc[0], pt.iloc[-1]
+            sig = int(pt["Significant at 5%"].sum())
+            st.markdown(
+                f"- **Strongest link:** {top['Pair']} (r = {top['r']:.2f}, {top['Strength'].lower()}).\n"
+                f"- **Weakest link:** {low['Pair']} (r = {low['r']:.2f}).\n"
+                f"- **{sig} of 10** pairs are significant at the 5% level.\n"
+                f"- Average |r| across all pairs: **{pt['r'].abs().mean():.2f}**.")
+            st.caption("Correlations near 1 are partly mechanical: the ratios share numerators "
+                       "(see Concepts & help). The interesting pairs are the weaker ones.")
+        st.subheader("All 10 ratio pairs, strongest first")
+        st.dataframe(pt, hide_index=True, column_config={
+            "r": st.column_config.NumberColumn(format="%.2f"),
+            "p-value": st.column_config.NumberColumn(format="%.4f"),
+            "Significant at 5%": st.column_config.CheckboxColumn()})
+
+    st.divider()
+    st.subheader("Is the relationship the same for every company?")
+    st.caption("Each column is one company's own time-series correlation over the selected years "
+               "(needs at least 4 years). The last column is the pooled panel. "
+               "A pair that is blue for every company is a robust relationship.")
+    c_tab, n_tab = consistency_table(sample, method)
+    if c_tab.drop(columns="All (pooled)").notna().any().any():
+        text = [["" if pd.isna(v) else f"{v:.2f}" for v in row] for row in c_tab.values]
+        hover = [[f"n = {n_tab[c]}" for c in c_tab.columns] for _ in c_tab.index]
+        st.plotly_chart(heatmap(c_tab, text, hover_extra=hover, height=520), theme=None)
+        avg_within = c_tab.drop(columns="All (pooled)").mean(axis=1)
+        gap = (c_tab["All (pooled)"] - avg_within).abs().sort_values(ascending=False)
+        if not gap.dropna().empty:
+            name = gap.index[0]
+            st.caption(f"Biggest gap between pooled and typical within-company correlation: "
+                       f"**{name}** (pooled {c_tab.loc[name, 'All (pooled)']:.2f} vs average "
+                       f"within-company {avg_within[name]:.2f}). A big gap means the pooled number "
+                       f"is driven by differences between companies, not by how each company's "
+                       f"ratios move over time.")
+    else:
+        st.info("Select at least 4 fiscal years to compare companies.")
+
+# ---------------------------------------------------------------------------
+# Tab 2: Pair explorer
+# ---------------------------------------------------------------------------
+with tabs[1]:
+    c1, c2, c3 = st.columns([1, 1, 1])
+    x_key = c1.selectbox("X axis", RATIO_KEYS, index=1, format_func=RATIOS.get)
+    y_key = c2.selectbox("Y axis", RATIO_KEYS, index=0, format_func=RATIOS.get)
+    highlight = c3.selectbox("Highlight a company", ["None"] + tickers,
+                             format_func=lambda t: t if t == "None" else f"{t} - {COMPANIES[t][0]}")
+    o1, o2 = st.columns(2)
+    within = o1.toggle("Within-company (de-meaned)",
+                       help="Plot each ratio as the gap from the company's own average.")
+    per_firm = o2.toggle("Add a fit line for each company")
+
+    d = demean(sample) if within else sample
+    if x_key == y_key:
+        st.info("Pick two different ratios.")
+    else:
+        fig = go.Figure()
+        order = [t for t in COMPANIES if t in tickers and t != highlight]
+        if highlight != "None":
+            order.append(highlight)  # draw the highlighted company on top
+        for t in order:
+            dt = d[d["ticker"] == t]
+            if dt.empty:
+                continue
+            name, color, symbol = COMPANIES[t]
+            faded = highlight != "None" and t != highlight
+            fig.add_trace(go.Scatter(
+                x=dt[x_key], y=dt[y_key], mode="markers", name=t,
+                marker=dict(color=MUTED if faded else color, symbol=symbol, size=11,
+                            line=dict(color="white", width=1.5)),
+                customdata=np.stack([dt["company"], dt["fyear"]], axis=-1),
+                hovertemplate=(f"<b>%{{customdata[0]}}</b> FY%{{customdata[1]}}<br>"
+                               f"{RATIOS[x_key]}: %{{x:.1f}}<br>{RATIOS[y_key]}: %{{y:.1f}}"
+                               "<extra></extra>")))
+            if per_firm and len(dt) >= 3 and dt[x_key].nunique() > 1:
+                fit = stats.linregress(dt[x_key], dt[y_key])
+                xs = np.linspace(dt[x_key].min(), dt[x_key].max(), 20)
+                fig.add_trace(go.Scatter(x=xs, y=fit.intercept + fit.slope * xs, mode="lines",
+                                         line=dict(color=MUTED if faded else color, width=2),
+                                         showlegend=False, hoverinfo="skip"))
+        fit = stats.linregress(d[x_key], d[y_key])
+        xs = np.linspace(d[x_key].min(), d[x_key].max(), 50)
+        fig.add_trace(go.Scatter(x=xs, y=fit.intercept + fit.slope * xs, mode="lines",
+                                 name="Pooled fit", line=dict(color=INK, width=2),
+                                 hoverinfo="skip"))
+        style_fig(fig, height=520, xaxis_title=ratio_label(x_key, within),
+                  yaxis_title=ratio_label(y_key, within),
+                  legend=dict(orientation="h", y=1.08, x=0, font=dict(color=INK_2)))
+
+        rho = corr_test(d[x_key], d[y_key], "Spearman")[0]
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Pearson r", f"{fit.rvalue:.2f}")
+        m2.metric("Spearman rho", f"{rho:.2f}")
+        m3.metric("R-squared", f"{fit.rvalue ** 2:.2f}")
+        m4.metric("Slope", f"{fit.slope:.2f}")
+        m5.metric("p-value", "<0.001" if fit.pvalue < 0.001 else f"{fit.pvalue:.3f}")
+        st.plotly_chart(fig, theme=None)
+        direction = "higher" if fit.slope >= 0 else "lower"
+        if within:
+            reading = (f"when a company's {in_sentence(x_key)} is 1 pp above its own average, its "
+                       f"{in_sentence(y_key)} is {abs(fit.slope):.2f} pp {direction} than its own "
+                       f"average, on average")
+        else:
+            reading = (f"across {len(d)} firm-years, a 1 pp higher {in_sentence(x_key)} goes with a "
+                       f"{abs(fit.slope):.2f} pp {direction} {in_sentence(y_key)}, on average")
+        st.caption(f"Reading the line: {reading}. {RATIOS[x_key]} explains "
+                   f"{fit.rvalue ** 2:.0%} of the variation in {in_sentence(y_key)}. "
+                   "Correlation is not causation.")
+
+# ---------------------------------------------------------------------------
+# Tab 3: Ratio trends
+# ---------------------------------------------------------------------------
+with tabs[2]:
+    trend_key = st.radio("Ratio", RATIO_KEYS, format_func=RATIOS.get, horizontal=True)
+    d = sample
+    fig = go.Figure()
+    ends = []  # (ticker, last fiscal year, last value) for direct labels
+    for t in [t for t in COMPANIES if t in tickers]:
+        dt = d[d["ticker"] == t].sort_values("fyear")
+        if dt.empty:
+            continue
+        name, color, symbol = COMPANIES[t]
+        fig.add_trace(go.Scatter(
+            x=dt["fyear"], y=dt[trend_key], mode="lines+markers", name=t,
+            line=dict(color=color, width=2), marker=dict(color=color, symbol=symbol, size=8),
+            hovertemplate=f"<b>{name}</b> FY%{{x}}<br>{RATIOS[trend_key]}: %{{y:.1f}}%<extra></extra>"))
+        ends.append((t, dt["fyear"].iloc[-1], dt[trend_key].iloc[-1]))
+    if ends:
+        span = d[trend_key].max() - d[trend_key].min()
+        label_y = spread_labels([e[2] for e in ends], min_gap=0.05 * span if span > 0 else 1)
+        x_end = max(e[1] for e in ends)
+        for (t, x_last, _), y_lab in zip(ends, label_y):
+            fig.add_annotation(x=x_end, y=y_lab, text=t, showarrow=False, xanchor="left",
+                               xshift=10, font=dict(color=INK_2, size=12))
+    fig.add_hline(y=0, line=dict(color=AXIS, width=1))
+    style_fig(fig, height=480, xaxis_title="Fiscal year", yaxis_title=f"{RATIOS[trend_key]} (%)",
+              hovermode="closest", legend=dict(orientation="h", y=1.08, x=0))
+    fig.update_xaxes(dtick=1, showgrid=False)
+    st.plotly_chart(fig, theme=None)
+    if winsorize:
+        st.caption("Values are winsorized (sidebar setting).")
+
+    a, b = st.columns(2)
+    with a:
+        st.subheader(f"{RATIOS[trend_key]} by company")
+        summ = (d.groupby("ticker")[trend_key]
+                  .agg(["mean", "median", "std", "min", "max", "count"])
+                  .reindex([t for t in COMPANIES if t in tickers]).dropna(how="all"))
+        summ.index.name = "Ticker"
+        summ.columns = ["Mean", "Median", "Std dev", "Min", "Max", "Years"]
+        st.dataframe(summ, column_config={c: st.column_config.NumberColumn(format="%.1f")
+                                          for c in ["Mean", "Median", "Std dev", "Min", "Max"]})
+    with b:
+        st.subheader("Latest fiscal year in range")
+        latest = d.sort_values("fyear").groupby("ticker").tail(1)
+        latest = latest.set_index("ticker").reindex([t for t in COMPANIES if t in latest["ticker"].values])
+        snap = latest[["fyear"] + RATIO_KEYS].rename(columns={"fyear": "FY", **RATIOS})
+        snap.index.name = "Ticker"
+        st.dataframe(snap, column_config={RATIOS[k]: st.column_config.NumberColumn(format="%.1f%%")
+                                          for k in RATIO_KEYS} | {"FY": st.column_config.NumberColumn(format="%d")})
+
+# ---------------------------------------------------------------------------
+# Tab 4: Data
+# ---------------------------------------------------------------------------
+with tabs[3]:
+    st.subheader("Ratios and their building blocks")
+    st.caption("$ millions unless marked %. All firm-years for the selected companies and years, "
+               "including any that are missing a ratio (those are left out of the correlations).")
+    show = ratios[ratios["ticker"].isin(tickers) & ratios["fyear"].between(*years)]
+    cols = {"ticker": "Ticker", "fyear": "FY", "sale": "Sales", "oiadp": "Op. profit (EBIT)",
+            "pi": "Pretax income", "txt": "Income taxes", "tax_rate": "Tax rate used",
+            "nopat": "NOPAT", "ni": "Net income", "at": "Total assets", "equity": "Equity",
+            "total_debt": "Total debt", "che": "Cash", "invested_capital": "Invested capital",
+            "avg_ic": "Avg invested capital", **RATIOS}
+    table = show[list(cols)].rename(columns=cols).sort_values(["Ticker", "FY"])
+    table["Tax rate used"] = 100 * table["Tax rate used"]
+    money = ["Sales", "Op. profit (EBIT)", "Pretax income", "Income taxes", "NOPAT", "Net income",
+             "Total assets", "Equity", "Total debt", "Cash", "Invested capital",
+             "Avg invested capital"]
+    table[money] = table[money].round(0)
+    cfg = {c: st.column_config.NumberColumn(format="localized") for c in money}
+    cfg |= {c: st.column_config.NumberColumn(format="%.1f%%")
+            for c in list(RATIOS.values()) + ["Tax rate used"]}
+    cfg["FY"] = st.column_config.NumberColumn(format="%d")
+    st.dataframe(table, hide_index=True, column_config=cfg, height=480)
+    st.download_button("Download this table (CSV)", table.to_csv(index=False).encode(),
+                       file_name="mag7_ratios.csv", mime="text/csv")
+    with st.expander("Raw Compustat extract"):
+        st.dataframe(funda, hide_index=True)
+
+# ---------------------------------------------------------------------------
+# Tab 5: Concepts & help
+# ---------------------------------------------------------------------------
+with tabs[4]:
+    st.header("Key concepts")
+    st.markdown("""
+**The question.** Profitability can be measured many ways. If ROIC, margins, ROA and ROE all
+rank companies the same way, an analyst could track just one of them. If they diverge, each ratio
+tells you something different. This app measures how closely the five ratios move together for
+the Magnificent 7.
+""")
+
+    st.subheader("The five ratios")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Return on invested capital (ROIC)**: after-tax operating profit per dollar "
+                    "of capital supplied by lenders and shareholders.")
+        st.latex(r"ROIC = \frac{NOPAT}{\tfrac{1}{2}(IC_t + IC_{t-1})}")
+        st.latex(r"NOPAT = \text{Operating profit} \times (1 - \text{tax rate})")
+        st.latex(r"IC = \text{ST debt} + \text{LT debt} + \text{Shareholders' equity} - \text{Cash}")
+        st.markdown("**Net margin**: how much of each sales dollar is left as net income.")
+        st.latex(r"\text{Net margin} = \frac{\text{Net income}}{\text{Sales}}")
+        st.markdown("**Operating margin**: profit from operations before interest and taxes.")
+        st.latex(r"\text{Operating margin} = \frac{EBIT}{\text{Sales}}")
+    with c2:
+        st.markdown("**Return on assets (ROA)**: net income per dollar of total assets.")
+        st.latex(r"ROA = \frac{\text{Net income}}{\text{Total assets}}")
+        st.markdown("**Return on equity (ROE)**: net income per dollar of shareholders' equity.")
+        st.latex(r"ROE = \frac{\text{Net income}}{\text{Shareholders' equity}}")
+        st.markdown("""
+| Item | Compustat variable |
+|---|---|
+| Sales | `sale` |
+| Operating profit / EBIT | `oiadp` (operating income after depreciation) |
+| Net income | `ni` |
+| Tax rate (effective) | `txt` / `pi` |
+| Total assets | `at` |
+| Cash | `che` (cash and short-term investments) |
+| ST debt / LT debt | `dlc` / `dltt` |
+| Shareholders' equity | `seq` (`ceq` if missing) |
+""")
+
+    st.subheader("Why these ratios should be correlated: the DuPont links")
+    st.markdown("The ratios share numerators and denominators, so some correlation is built in. "
+                "The DuPont identity shows where they can come apart:")
+    st.latex(r"ROA = \underbrace{\frac{NI}{Sales}}_{\text{net margin}} \times "
+             r"\underbrace{\frac{Sales}{Assets}}_{\text{asset turnover}} \qquad "
+             r"ROE = ROA \times \underbrace{\frac{Assets}{Equity}}_{\text{leverage}}")
+    st.latex(r"ROIC \approx \text{Operating margin} \times (1 - t) \times \frac{Sales}{IC}")
+    st.markdown("""
+- **Net margin vs operating margin** differ only by interest, other non-operating items and taxes.
+  For cash-rich firms with little debt they should be very close.
+- **Margins vs returns** differ by *turnover*. Amazon earns thin margins on a very large sales base;
+  NVIDIA and Microsoft earn wide margins. Turnover differences weaken the pooled margin-return link.
+- **ROA vs ROE** differ by *leverage*. Large share buybacks shrink equity, so a company like Apple can
+  show ROE far above 100% without being proportionally more profitable. Watch for this in the data.
+- **ROIC vs ROE**: ROIC adds back debt and subtracts cash, so firms with big cash piles and big
+  buybacks can rank very differently on the two.
+""")
+
+    st.subheader("How to read a correlation")
+    st.markdown("""
+- **r** runs from -1 (move in opposite directions) to +1 (move together). 0 means no straight-line relationship.
+- **Pearson** uses the actual values; one extreme year can drive it. **Spearman** uses ranks and is
+  more robust to outliers such as Tesla's early loss years or Apple's very high ROE.
+- **p-value**: the chance of seeing a correlation this large if the true correlation were zero.
+  With 10 pairs tested at once, about one may look "significant" at 10% by luck alone. This is the
+  data-mining problem from Lecture 18.
+- **Pooled vs within-company**: pooled correlations mix *level differences between companies*
+  (NVIDIA is always more profitable than Amazon) with *changes over time*. The within-company view
+  removes each firm's average so only the time variation remains.
+- Firm-years of the same company are not independent, so pooled p-values are optimistic.
+""")
+
+    st.subheader("Accounting caveats")
+    st.markdown("""
+- **Fiscal years differ**: Apple ends in September, Microsoft in June, NVIDIA in late January.
+  Compustat assigns fiscal years ending January to May to the prior calendar year (NVIDIA's
+  year ending January 2025 is FY2024).
+- **Cash** is `che` (cash plus short-term investments). Long-term marketable securities
+  (large at Apple and Alphabet) are not subtracted, so invested capital is on the high side for them.
+- **Debt** is `dlc + dltt`; operating lease liabilities are not included.
+- **Effective tax rates** can be distorted by one-time items (for example, a valuation-allowance
+  release). The rate is capped at 0-50%, and the statutory rate is used when pretax income is negative.
+  Switch to the statutory rate in the sidebar to check sensitivity.
+- Ratios with a zero or negative denominator (such as negative average invested capital or equity)
+  are left blank rather than shown as misleading numbers.
+""")
+
+    st.header("How to use the app")
+    st.markdown("""
+1. **Sidebar, Sample**: choose companies and the fiscal-year range. The default is the last 10 years.
+2. **Sidebar, Ratio settings**: choose the tax rate for NOPAT and whether ROA and ROE use year-end
+   or average balances.
+3. **Correlations tab**: start with *Pooled*, then switch to *Within-company* to see whether the
+   relationship survives once company-level differences are removed. The bottom heatmap shows each
+   company separately.
+4. **Pair explorer**: pick any two ratios. Highlight one company to see where it sits; add
+   per-company fit lines to see whether slopes differ.
+5. **Ratio trends**: see how each ratio evolved. Useful for spotting the outliers that drive correlations.
+6. **Data**: every number used, with a CSV download.
+
+**Hints**
+- If a correlation changes a lot between Pearson and Spearman, it is being driven by a few extreme points.
+- Try removing Tesla (early losses) or Apple (very high ROE) and see which correlations move.
+- *One fiscal year* has at most 7 observations, so use it for description, not inference.
+- Hover over any chart for exact values.
+""")
+
+# ---------------------------------------------------------------------------
+# Tab 6: Sources & AI
+# ---------------------------------------------------------------------------
+with tabs[5]:
+    st.header("Sources")
+    st.markdown(f"""
+**Data**
+- Compustat North America, Fundamentals Annual, S&P Global Market Intelligence. Downloaded from
+  Wharton Research Data Services (WRDS) in {DATA_DOWNLOADED}. Screens: consolidated statements (C),
+  industrial format (INDL), standardized data (STD), domestic population (D), U.S. dollars.
+  Companies selected by Compustat gvkey. Variables: `sale`, `oiadp`, `pi`, `txt`, `ni`, `at`,
+  `che`, `dlc`, `dltt`, `seq`, `ceq`.
+  Loaded file: {len(funda)} firm-years, FY{funda['fyear'].min()} to FY{funda['fyear'].max()}.
+
+**Course materials**
+- AC420 Intro to Financial Analytics, Boston University, Prof. Peter Wysocki. Lectures 15 and 16
+  (fundamental analysis, valuation and market multiples), 17 and 18 (measuring investment performance,
+  backtesting and data-mining cautions).
+- Assignment #5 (Streamlit Sharpe ratio app) for the GitHub and Streamlit Community Cloud workflow,
+  and the course example app (ac420example.streamlit.app) for the source-code tab.
+
+**Concepts**
+- Ratio definitions as specified in the project proposal.
+- DuPont decomposition of ROE and ROIC concepts as covered in standard financial statement
+  analysis and valuation texts, such as Koller, Goedhart and Wessels, *Valuation: Measuring and
+  Managing the Value of Companies* (McKinsey & Company).
+
+**Software**
+- Python, Streamlit, pandas, NumPy, SciPy (correlation tests and regressions) and Plotly (charts).
+
+**Code repository**: [{GITHUB_URL}]({GITHUB_URL})
+""")
+    st.header("Use of AI")
+    st.markdown("""
+- **Claude (Anthropic)** was used to plan the app and to write a step-by-step build guide,
+  including the Python code and the explanatory text in the Concepts tab.
+- I downloaded the data from WRDS, built and deployed the app by following the guide, and checked
+  the ratio calculations against the companies' annual reports.
+""")
+    st.caption("For educational purposes only. Not investment advice.")
+
+# ---------------------------------------------------------------------------
+# Tab 7: Source code
+# ---------------------------------------------------------------------------
+with tabs[6]:
+    st.header("Source code")
+    st.markdown(f"GitHub repository: [{GITHUB_URL}]({GITHUB_URL})")
+    st.subheader("Streamlit app: app.py")
+    st.code(Path(__file__).read_text(encoding="utf-8"), language="python", line_numbers=True)
+    st.subheader("requirements.txt")
+    st.code((APP_DIR / "requirements.txt").read_text(encoding="utf-8"), language="text")
