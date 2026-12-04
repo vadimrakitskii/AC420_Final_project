@@ -858,7 +858,7 @@ with tabs[0]:
         "priced in (Lectures 15 to 17).")
 
     st.divider()
-    st.subheader("Does the link hold every year?")
+    st.subheader("Evolution of KPIs' correlation with stock returns throughout the years")
     by_year = yearly_correlations(sample, method, sector_fe)
     if by_year.notna().any().any():
         limit = max(0.3, float(np.nanmax(np.abs(by_year.to_numpy(dtype=float)))))
