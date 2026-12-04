@@ -1,6 +1,6 @@
 """
 S&P 500: Which Financial KPIs Explain & Predict Stock Returns?
-AC420 Intro to Financial Analytics (Boston University), final project.
+AC420 Intro to Financial Analytics , final project.
 
 Data: Compustat Fundamentals Annual and CRSP S&P 500 membership from WRDS,
 pulled with wrds_sp500_extract.py and saved as data/sp500_funda.csv.
@@ -541,7 +541,7 @@ def heatmap(z: pd.DataFrame, limit: float = 1.0, height: int = 300) -> go.Figure
 # ---------------------------------------------------------------------------
 # Page header, data and sidebar
 # ---------------------------------------------------------------------------
-st.title("S&P 500: Do Profitability Ratios Explain Stock Returns?")
+st.title("S&P 500: Which Financial KPIs Explain & Predict Stock Returns?")
 st.caption("Regressions of annual stock returns on ROIC, net margin, operating margin, ROA and ROE "
            "for S&P 500 companies: same-year changes (explanatory) and year-end levels (predictive). "
            "Data: Compustat (financials and stock returns) and CRSP (S&P 500 membership) via WRDS.")
