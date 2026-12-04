@@ -680,7 +680,7 @@ tabs = st.tabs(["Stock returns", "Regression explorer", "Ratio trends", "Data",
 # ---------------------------------------------------------------------------
 with tabs[0]:
     # Side-by-side summary of the two specifications (same sidebar settings for both)
-    st.subheader("Two ways to test the link")
+    st.subheader("Summary of Results:")
     st.caption(f"Both use the same sidebar settings. {adjust_text} R² is the share of the "
                "variation in returns that the ratios explain"
                + (" beyond the fixed effects." if n_fe else "."))
