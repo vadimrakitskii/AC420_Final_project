@@ -1391,14 +1391,6 @@ with tabs[5]:
 - Assignment #5 (Streamlit Sharpe ratio app) for the GitHub and Streamlit Community Cloud workflow,
   and the course example app (ac420example.streamlit.app) for the source-code tab.
 
-**Methods**
-- Fama, E. F., and J. D. MacBeth (1973). Risk, return, and equilibrium: Empirical tests.
-  *Journal of Political Economy* 81(3), 607-636.
-- Petersen, M. A. (2009). Estimating standard errors in finance panel data sets: Comparing
-  approaches. *Review of Financial Studies* 22(1), 435-480.
-- Cameron, A. C., J. B. Gelbach and D. L. Miller (2011). Robust inference with multiway clustering.
-  *Journal of Business & Economic Statistics* 29(2), 238-249.
-
 **Concepts**
 - Ratio definitions as specified in the project proposal.
 - ROIC and DuPont concepts as covered in course lectures from AC420 and FE458.
