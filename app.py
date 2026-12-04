@@ -1401,8 +1401,7 @@ with tabs[5]:
 
 **Concepts**
 - Ratio definitions as specified in the project proposal.
-- ROIC and DuPont concepts as covered in standard valuation texts, such as Koller, Goedhart and
-  Wessels, *Valuation: Measuring and Managing the Value of Companies* (McKinsey & Company).
+- ROIC and DuPont concepts as covered in course lectures from AC420 and FE458.
 
 **Software**
 - Python, Streamlit, pandas, NumPy (regressions, clustered standard errors, Fama-MacBeth), SciPy
