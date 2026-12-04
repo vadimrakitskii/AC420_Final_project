@@ -597,7 +597,7 @@ default_start = max(year_min, last_complete - 9)
 with st.sidebar:
     st.header("Sample")
     years = st.slider(
-        "Fiscal years (t)", year_min, year_max, (default_start, last_complete),
+        "Fiscal years (t)", year_min, last_complete, (default_start, last_complete),
         help=f"Years of the ratios. Defaults to the last 10 complete fiscal years; FY{last_complete} "
              "is the latest year with nearly all S&P 500 companies reported. In the predictive "
              "test, the last one or two years drop out until their return windows are complete.")
