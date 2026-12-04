@@ -18,7 +18,7 @@ from scipy import stats
 # ---------------------------------------------------------------------------
 # Settings: edit these two lines
 # ---------------------------------------------------------------------------
-GITHUB_URL = "https://github.com/vadimrakitskii/mag7-ratio-correlations"
+GITHUB_URL = "https://github.com/vadimrakitskii/AC420_Final_project"
 DATA_DOWNLOADED = "December 2026"  # when you downloaded the data from WRDS
 
 APP_DIR = Path(__file__).parent
