@@ -875,7 +875,7 @@ with tabs[0]:
         st.info("Not enough firms per year to compute yearly correlations.")
 
     st.divider()
-    st.subheader("Robustness: all available years, including the 2008 crisis")
+    st.subheader("Robustness check")
     full_range = (year_min, year_max)
     crisis = {2008, 2009}
     rows = []
