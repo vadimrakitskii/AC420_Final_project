@@ -1,5 +1,5 @@
 """
-S&P 500: Do Profitability Ratios Explain Stock Returns?
+S&P 500: Which Financial KPIs Explain & Predict Stock Returns?
 AC420 Intro to Financial Analytics (Boston University), final project.
 
 Data: Compustat Fundamentals Annual and CRSP S&P 500 membership from WRDS,
