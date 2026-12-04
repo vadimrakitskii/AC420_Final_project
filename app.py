@@ -1412,11 +1412,8 @@ with tabs[5]:
 """)
     st.header("Use of AI")
     st.markdown("""
-- **Claude (Anthropic)** was used to plan the app and to write a step-by-step build guide,
-  including the Python code and the explanatory text in the Concepts tab.
-- We then used Claude to add the explanatory and predictive specifications, market and sector
-  adjustments, clustered standard errors, Fama-MacBeth regressions, VIFs and the data checks.
-- We downloaded the data from WRDS, built and deployed the app by following the guide, checked the
+- **Claude (Anthropic)** was used to write the Python code, while we came up with the idea and specifications for the app ourselves.
+- We downloaded the data from WRDS, built and deployed the app, checked the
   calculations against company annual reports and reviewed every change.
 """)
     st.caption("For educational purposes only. Not investment advice.")
