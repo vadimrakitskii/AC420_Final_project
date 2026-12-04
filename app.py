@@ -722,7 +722,7 @@ with tabs[0]:
     names = setup["x_name"]
     display = {RATIOS[k]: names[k] for k in RATIO_KEYS}  # "ROA" -> "Change in ROA", etc.
 
-    st.subheader(f"Which KPI has the highest correlation with stock returns ({setup['short'].lower()} test)")
+    st.subheader(f"Which KPI has the highest correlation with stock returns ({setup['short'].lower()})")
     left, right = st.columns([3, 2], gap="large")
     with left:
         st.caption(f"{method} correlation between the {setup['x_text']} and the "
