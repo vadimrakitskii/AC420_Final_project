@@ -1412,9 +1412,8 @@ with tabs[5]:
 """)
     st.header("Use of AI")
     st.markdown("""
-- **Claude (Anthropic)** was used to write the Python code, while we came up with the idea and specifications for the app ourselves.
-- We downloaded the data from WRDS, built and deployed the app, checked the
-  calculations against company annual reports and reviewed every change.
+- We came up with the research question, app design, and core financial concepts. **Claude (Anthropic)** was used to code the app,
+  check the calculations, and download the WRDS data by using script.
 """)
     st.caption("For educational purposes only. Not investment advice.")
 
