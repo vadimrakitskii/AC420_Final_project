@@ -1413,7 +1413,7 @@ with tabs[5]:
     st.header("Use of AI")
     st.markdown("""
 - We came up with the research question, app design, and core financial concepts. **Claude (Anthropic)** was used to code the app,
-  check the calculations, and download the WRDS data by using a Python script.
+  check the calculations, and download the S&P500 data from WRDS.
 """)
     st.caption("For educational purposes only. Not investment advice.")
 
