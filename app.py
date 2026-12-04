@@ -1384,16 +1384,9 @@ with tabs[5]:
   only to mark S&P 500 membership. CRSP monthly returns are not used (see Concepts & help).
 - Loaded file: {funda['gvkey'].nunique():,} companies, FY{funda['fyear'].min()} to FY{funda['fyear'].max()}.
 
-**Course materials**
-- AC420 Intro to Financial Analytics, Boston University, Prof. Peter Wysocki. Lectures 15 and 16
-  (fundamental analysis, valuation and market multiples), 17 and 18 (measuring investment performance,
-  market reactions to earnings, backtesting and data-mining cautions).
-- Assignment #5 (Streamlit Sharpe ratio app) for the GitHub and Streamlit Community Cloud workflow,
-  and the course example app (ac420example.streamlit.app) for the source-code tab.
-
 **Concepts**
 - Ratio definitions as specified in the project proposal.
-- ROIC and DuPont concepts as covered in course lectures from AC420 and FE458.
+- Concepts as covered in course lectures from AC420 and FE458.
 
 **Software**
 - Python, Streamlit, pandas, NumPy (regressions, clustered standard errors, Fama-MacBeth), SciPy
